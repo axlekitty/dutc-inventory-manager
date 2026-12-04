@@ -14,7 +14,7 @@ bool Scan()
         cycles++;
         warnings.Clear(); warnSet.Clear();
         // conveyor path results are cached; refresh them every ~5 minutes
-        if (cycles % 150 == 0) { convCache.Clear(); reachCache.Clear(); }
+        if (cycles % 150 == 0) { convCache.Clear(); reachCache.Clear(); homeOkCache.Clear(); }
 
         // multi-instance election: mark this PB, then check for other running instances.
         // Station beats ship; same class -> lowest EntityId wins. Loser goes standby.
@@ -55,7 +55,7 @@ bool Scan()
         }
         for (int i = 0; i < NCAT; i++) cats[i].Clear();
         allInv.Clear(); specials.Clear(); untagged.Clear();
-        refineries.Clear(); assemblers.Clear(); manualAsm.Clear(); gens.Clear(); irrig.Clear(); plots.Clear(); reactors.Clear(); dockReac.Clear(); iceReac.Clear(); tanks.Clear(); guns.Clear();
+        refineries.Clear(); assemblers.Clear(); manualAsm.Clear(); gens.Clear(); irrig.Clear(); plots.Clear(); if (cycles % 150 == 0) plotLogic.Clear(); reactors.Clear(); dockReac.Clear(); iceReac.Clear(); tanks.Clear(); guns.Clear();
         noSortGrids.Clear();
         mainHolders.Clear(); invHolders.Clear(); warnHolders.Clear(); actHolders.Clear();
         var conns = new List<IMyShipConnector>();
@@ -73,20 +73,27 @@ bool Scan()
         // construct, and an unlocked inset keeps passing items (Keen bug 44499), so
         // locked pairs and inset connectors sitting right against each other both count
         insetGrids.Clear();
+        // cost: one pass over connectors, then only UNLOCKED inset connectors are compared
+        // with each other (a handful) - never every connector against every connector
         if (insetIsDocked)
+        {
+            var loose = new List<IMyShipConnector>();
             foreach (var c in conns)
             {
-                if (!c.BlockDefinition.SubtypeId.Contains("Inset")) continue;
-                foreach (var o in conns)
+                bool inset = c.BlockDefinition.SubtypeId.Contains("Inset");
+                if (c.Status == MyShipConnectorStatus.Connected)
                 {
-                    if (o.CubeGrid == c.CubeGrid) continue;
-                    bool pair = (c.Status == MyShipConnectorStatus.Connected && c.OtherConnector == o)
-                        || Vector3D.DistanceSquared(c.GetPosition(), o.GetPosition()) < 9;
-                    if (!pair) continue;
-                    var g = DockedSide(c.CubeGrid, o.CubeGrid);
-                    if (g != null && !insetGrids.Contains(g)) insetGrids.Add(g);
+                    var o = c.OtherConnector;
+                    if (o != null && (inset || o.BlockDefinition.SubtypeId.Contains("Inset"))) AddInset(c.CubeGrid, o.CubeGrid);
                 }
+                else if (inset) loose.Add(c);
             }
+            for (int i = 0; i < loose.Count && Runtime.CurrentInstructionCount < 20000; i++)
+                for (int j = i + 1; j < loose.Count; j++)
+                    if (loose[i].CubeGrid != loose[j].CubeGrid
+                        && Vector3D.DistanceSquared(loose[i].GetPosition(), loose[j].GetPosition()) < 9)
+                        AddInset(loose[i].CubeGrid, loose[j].CubeGrid);
+        }
         prodProbe = null;
         // no predicate lambda: on a 10k+ block grid a per-block lambda alone can
         // blow the 50k limit in this single tick - filtering happens chunked below
@@ -236,14 +243,28 @@ bool Scan()
 }
 
 // can this container reach the production machine found during the scan?
+// conveyor path checks are slow engine work, so each answer is cached and only refreshed
+// every ~5 minutes with the other path caches: a base where NO container reaches the
+// machine settles on a fallback home instead of re-checking every scan
+Dictionary<long,bool> homeOkCache = new Dictionary<long,bool>();
 bool HomeOk(IMyTerminalBlock w)
 {
     if (prodProbe == null || prodProbe.Closed) return true;
-    try { return w.GetInventory(0).IsConnectedTo(prodProbe.GetInventory(0)); } catch { return true; }
+    bool v;
+    if (homeOkCache.TryGetValue(w.EntityId, out v)) return v;
+    try { v = w.GetInventory(0).IsConnectedTo(prodProbe.GetInventory(0)); } catch { v = true; }
+    homeOkCache[w.EntityId] = v;
+    return v;
 }
 
 // part of this base? Everything mechanically attached, except a grid docked on an inset connector
 bool Ours(IMyTerminalBlock b) { return b.IsSameConstructAs(Me) && !insetGrids.Contains(b.CubeGrid); }
+
+void AddInset(IMyCubeGrid a, IMyCubeGrid b)
+{
+    var g = DockedSide(a, b);
+    if (g != null && !insetGrids.Contains(g)) insetGrids.Add(g);
+}
 
 // which of two grids joined by an inset connector is the docked one (null = neither is ours)
 IMyCubeGrid DockedSide(IMyCubeGrid a, IMyCubeGrid b)
@@ -265,12 +286,22 @@ bool IsPlot(IMyTerminalBlock b)
     string k = b.BlockDefinition.TypeIdString;
     bool v;
     if (plotDef.TryGetValue(k, out v)) return v;
-    v = PlotLogic(b) != null;
+    v = FindPlotLogic(b) != null;
     plotDef[k] = v;
     return v;
 }
 
+Dictionary<long,IMyFarmPlotLogic> plotLogic = new Dictionary<long,IMyFarmPlotLogic>();
 IMyFarmPlotLogic PlotLogic(IMyTerminalBlock b)
+{
+    IMyFarmPlotLogic c;
+    if (plotLogic.TryGetValue(b.EntityId, out c)) return c;
+    c = FindPlotLogic(b);
+    if (c != null) plotLogic[b.EntityId] = c;
+    return c;
+}
+
+IMyFarmPlotLogic FindPlotLogic(IMyTerminalBlock b)
 {
     foreach (VRage.Game.Components.MyComponentBase comp in b.Components)
     {
@@ -286,6 +317,7 @@ bool CropsGrowing()
     if (plots.Count == 0) return true;
     foreach (var p in plots)
     {
+        if (Runtime.CurrentInstructionCount > 30000) return true;   // can't finish: keep water running
         if (p.Closed || !p.IsFunctional) continue;
         var f = PlotLogic(p);
         if (f != null && f.IsPlantPlanted && f.IsAlive) return true;

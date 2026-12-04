@@ -130,7 +130,7 @@ public void Main(string arg)
     if (arg == "unload") { shipMode = 1; unIdx = 0; }
     if (arg == "load") { shipMode = 2; specialIdx = 0; }
     if (arg == "release") Release();
-    if (arg == "reset") { home = null; homeId = 0; bpCache.Clear(); noBp.Clear(); probePos.Clear(); convCache.Clear(); reachCache.Clear(); barCache.Clear(); quickMiss.Clear(); catCache.Clear(); learnedBps.Clear(); learnedSet.Clear(); blindMade.Clear(); Storage = ""; lastError = ""; report = ""; }
+    if (arg == "reset") { home = null; homeId = 0; homeOkCache.Clear(); bpCache.Clear(); noBp.Clear(); probePos.Clear(); convCache.Clear(); reachCache.Clear(); barCache.Clear(); quickMiss.Clear(); catCache.Clear(); learnedBps.Clear(); learnedSet.Clear(); blindMade.Clear(); Storage = ""; lastError = ""; report = ""; }
     tick++;
     Echo("DUTC INVENTORY " + "|/-\\"[tick % 4]);
     Echo("Step: " + stepNames[step]);
@@ -143,6 +143,7 @@ public void Main(string arg)
     if (shipMode > 0) Echo(shipMode == 1 ? "UNLOADING..." : "LOADING...");
     if (lastError != "") Echo("Last error: " + lastError);
     if (report != "") Echo("\n" + report);
+    if (relPos >= 0) { Echo("RELEASING..."); ReleaseStep(); return; }
     if (paused) { Echo("PAUSED - run with 'resume'"); return; }
     runStart = DateTime.UtcNow;
     reachBudget = 5;
@@ -166,22 +167,38 @@ public void Main(string arg)
 // "release": hand every machine back to the game before removing the script.
 // Generators, reactors and assemblers get their own conveyor pull back and the
 // (xx%) fill level comes off container names. The script pauses afterwards
+// the block lists are filtered by type inside the engine (no per-block script code),
+// then handled a chunk per run so a huge base never hits the instruction limit
+List<IMyTerminalBlock> relList = new List<IMyTerminalBlock>();
+int relPos = -1, relDone = 0;
 void Release()
 {
-    var gl = new List<IMyGasGenerator>();
-    GridTerminalSystem.GetBlocksOfType(gl, b => Ours(b));
-    foreach (var g in gl) { g.UseConveyorSystem = true; if (MatchList(g, irrigationBlocks)) g.Enabled = true; }
-    var rl = new List<IMyReactor>();
-    GridTerminalSystem.GetBlocksOfType(rl, b => Ours(b));
-    foreach (var r in rl) r.UseConveyorSystem = true;
-    var al = new List<IMyAssembler>();
-    GridTerminalSystem.GetBlocksOfType(al, b => Ours(b));
-    foreach (var a in al) a.UseConveyorSystem = true;
-    var cl = new List<IMyCargoContainer>();
-    GridTerminalSystem.GetBlocksOfType(cl, b => Ours(b));
-    foreach (var c in cl) { string n = StripPct(c.CustomName); if (n != c.CustomName) c.CustomName = n; }
+    relList.Clear();
+    var t = new List<IMyTerminalBlock>();
+    GridTerminalSystem.GetBlocksOfType<IMyGasGenerator>(t); relList.AddRange(t);
+    GridTerminalSystem.GetBlocksOfType<IMyReactor>(t); relList.AddRange(t);
+    GridTerminalSystem.GetBlocksOfType<IMyAssembler>(t); relList.AddRange(t);
+    GridTerminalSystem.GetBlocksOfType<IMyCargoContainer>(t); relList.AddRange(t);
+    relPos = 0; relDone = 0;
+}
+
+bool ReleaseStep()
+{
+    for (; relPos < relList.Count; relPos++)
+    {
+        if (Runtime.CurrentInstructionCount > 30000) return false;
+        var b = relList[relPos];
+        if (b.Closed || !Ours(b)) continue;
+        relDone++;
+        if (b is IMyCargoContainer) { string n = StripPct(b.CustomName); if (n != b.CustomName) b.CustomName = n; continue; }
+        if (b is IMyGasGenerator) { ((IMyGasGenerator)b).UseConveyorSystem = true; if (MatchList(b, irrigationBlocks)) ((IMyFunctionalBlock)b).Enabled = true; }
+        else if (b is IMyReactor) ((IMyReactor)b).UseConveyorSystem = true;
+        else if (b is IMyAssembler) ((IMyAssembler)b).UseConveyorSystem = true;
+    }
+    relPos = -1; relList.Clear();
     paused = true;
-    Act("Released " + gl.Count + " generators, " + rl.Count + " reactors, " + al.Count + " assemblers");
+    Act("Released " + relDone + " blocks back to the game");
+    return true;
 }
 
 bool DoStep(int s)

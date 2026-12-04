@@ -187,6 +187,7 @@ bool Ice()
                 double held = (double)gi.GetItemAmount(ice);
                 var w = held > 0 ? DestFor(hadIce ? ICE : ORE, g, ice) : null;
                 if (w != null) PushFrom(gi, ice, held, w.GetInventory(0));
+                if (Runtime.CurrentInstructionCount > 30000 || Late()) return true;
                 continue;
             }
             left -= TopUp(g, ice, irrigationIce);
