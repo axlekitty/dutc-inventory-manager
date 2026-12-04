@@ -43,7 +43,7 @@ List<IMyCubeGrid> noSortGrids = new List<IMyCubeGrid>();
 int scanPos = 0;
 int scanPhase = 0;
 int asmCut = 0, asmCutTmp = 0;   // working assemblers on our construct that can't reach home
-List<IMyCubeGrid> insetGrids = new List<IMyCubeGrid>();   // grids docked on an inset connector - ignored
+List<IMyCubeGrid> insetGrids = new List<IMyCubeGrid>();   // grids docked on an inset connector - treated as docked ships
 IMyTerminalBlock prodProbe;      // a working assembler/refinery on our construct: home must reach it
 int countPos = 0;
 int countPass = 0;
@@ -137,7 +137,7 @@ public void Main(string arg)
     if (standby) Echo("STANDBY - sorting handled by:\n" + masterName);
     if (home != null && !home.Closed) Echo("Home container: " + StripPct(home.CustomName));
     if (asmCut > 0) Echo(asmCut + " assembler(s) NOT connected to home");
-    if (insetGrids.Count > 0) Echo("Ignoring " + insetGrids.Count + " inset-docked grid(s)");
+    if (insetGrids.Count > 0) Echo(insetGrids.Count + " grid(s) docked on inset connectors");
     if (shipMode > 0) Echo(shipMode == 1 ? "UNLOADING..." : "LOADING...");
     if (lastError != "") Echo("Last error: " + lastError);
     if (report != "") Echo("\n" + report);
@@ -167,16 +167,16 @@ public void Main(string arg)
 void Release()
 {
     var gl = new List<IMyGasGenerator>();
-    GridTerminalSystem.GetBlocksOfType(gl, b => b.IsSameConstructAs(Me));
+    GridTerminalSystem.GetBlocksOfType(gl, b => Ours(b));
     foreach (var g in gl) g.UseConveyorSystem = true;
     var rl = new List<IMyReactor>();
-    GridTerminalSystem.GetBlocksOfType(rl, b => b.IsSameConstructAs(Me));
+    GridTerminalSystem.GetBlocksOfType(rl, b => Ours(b));
     foreach (var r in rl) r.UseConveyorSystem = true;
     var al = new List<IMyAssembler>();
-    GridTerminalSystem.GetBlocksOfType(al, b => b.IsSameConstructAs(Me));
+    GridTerminalSystem.GetBlocksOfType(al, b => Ours(b));
     foreach (var a in al) a.UseConveyorSystem = true;
     var cl = new List<IMyCargoContainer>();
-    GridTerminalSystem.GetBlocksOfType(cl, b => b.IsSameConstructAs(Me));
+    GridTerminalSystem.GetBlocksOfType(cl, b => Ours(b));
     foreach (var c in cl) { string n = StripPct(c.CustomName); if (n != c.CustomName) c.CustomName = n; }
     paused = true;
     Act("Released " + gl.Count + " generators, " + rl.Count + " reactors, " + al.Count + " assemblers");

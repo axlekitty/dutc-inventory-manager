@@ -18,7 +18,7 @@ bool Sort()
         // storage blocks with no conveyor ports (armories, lockers, freight racks...)
         // are skipped silently - no "No conveyor path" spam (thanks Mortus Eclipse)
         if (!Reachable(b)) continue;
-        bool foreignGrid = !b.IsSameConstructAs(Me);
+        bool foreignGrid = !Ours(b);
         var inv = b.GetInventory(SrcInvIndex(b));
         if (inv.ItemCount == 0) continue;
         items.Clear(); inv.GetItems(items);
@@ -70,13 +70,13 @@ bool Sort()
 bool Unload()
 {
     var away = new List<IMyTerminalBlock>();
-    foreach (var w in allInv) if (w is IMyCargoContainer && !w.IsSameConstructAs(Me) && Island(w)) away.Add(w);
+    foreach (var w in allInv) if (w is IMyCargoContainer && !Ours(w) && Island(w)) away.Add(w);
     if (away.Count == 0) { Warn("Unload: no docked grid with cargo in reach"); shipMode = 0; return true; }
     var items = new List<MyInventoryItem>();
     for (; unIdx < allInv.Count; unIdx++)
     {
         var b = allInv[unIdx];
-        if (!b.IsSameConstructAs(Me) || !(b is IMyCargoContainer || b is IMyShipConnector) || b.CustomName.Contains(HIDDEN_KEY)) continue;
+        if (!Ours(b) || !(b is IMyCargoContainer || b is IMyShipConnector) || b.CustomName.Contains(HIDDEN_KEY)) continue;
         var inv = b.GetInventory(0);
         items.Clear(); inv.GetItems(items);
         for (int i = items.Count - 1; i >= 0; i--)
@@ -161,7 +161,7 @@ bool SpecialFill()
     {
         if (Runtime.CurrentInstructionCount > 30000 || Late()) return false;
         var b = specials[specialIdx];
-        if (!Island(b) || (shipMode == 2 && !b.IsSameConstructAs(Me))) continue;
+        if (!Island(b) || (shipMode == 2 && !Ours(b))) continue;
         var inv = b.GetInventory(0);
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         bool others = false;

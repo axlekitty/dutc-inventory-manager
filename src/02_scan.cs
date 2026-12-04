@@ -68,28 +68,25 @@ bool Scan()
             if (c.CubeGrid.IsSameConstructAs(Me.CubeGrid)) noSortGrids.Add(o.CubeGrid);
             else noSortGrids.Add(c.CubeGrid);
         }
-        // inset connectors: whatever sits on one is not ours. Locked pairs are read
-        // directly; an UNLOCKED inset still leaks items (Keen bug 44499), so a foreign
-        // inset connector sitting right against one of ours counts as docked too
+        // inset connectors: a ship on one is a DOCKED ship, handled exactly like one
+        // on a regular connector. Inset pairs can make the game treat both grids as one
+        // construct, and an unlocked inset keeps passing items (Keen bug 44499), so
+        // locked pairs and inset connectors sitting right against each other both count
         insetGrids.Clear();
-        if (ignoreInsetDocked)
-        {
-            var mine = new List<IMyShipConnector>();
-            foreach (var c in conns)
-                if (c.BlockDefinition.SubtypeId.Contains("Inset") && c.CubeGrid.IsSameConstructAs(Me.CubeGrid)) mine.Add(c);
+        if (insetIsDocked)
             foreach (var c in conns)
             {
-                if (c.CubeGrid.IsSameConstructAs(Me.CubeGrid)) continue;
-                var o = c.Status == MyShipConnectorStatus.Connected ? c.OtherConnector : null;
-                bool inset = c.BlockDefinition.SubtypeId.Contains("Inset") || (o != null && o.BlockDefinition.SubtypeId.Contains("Inset"));
-                if (!inset) continue;
-                bool docked = o != null && o.CubeGrid.IsSameConstructAs(Me.CubeGrid);
-                if (!docked)
-                    foreach (var m in mine)
-                        if (Vector3D.DistanceSquared(m.GetPosition(), c.GetPosition()) < 9) { docked = true; break; }
-                if (docked && !insetGrids.Contains(c.CubeGrid)) insetGrids.Add(c.CubeGrid);
+                if (!c.BlockDefinition.SubtypeId.Contains("Inset")) continue;
+                foreach (var o in conns)
+                {
+                    if (o.CubeGrid == c.CubeGrid) continue;
+                    bool pair = (c.Status == MyShipConnectorStatus.Connected && c.OtherConnector == o)
+                        || Vector3D.DistanceSquared(c.GetPosition(), o.GetPosition()) < 9;
+                    if (!pair) continue;
+                    var g = DockedSide(c.CubeGrid, o.CubeGrid);
+                    if (g != null && !insetGrids.Contains(g)) insetGrids.Add(g);
+                }
             }
-        }
         prodProbe = null;
         // no predicate lambda: on a 10k+ block grid a per-block lambda alone can
         // blow the 50k limit in this single tick - filtering happens chunked below
@@ -106,7 +103,7 @@ bool Scan()
     {
         if (processed >= scanChunk || Runtime.CurrentInstructionCount > 30000) return false;
         var b = scanBlocks[scanPos];
-        bool same = b.IsSameConstructAs(Me);
+        bool same = Ours(b);
         if (same && !otherGrids.Contains(b.CubeGrid))
         {
             if (HasTag(b, MAIN_TAGS)) mainHolders.Add(b);
@@ -117,12 +114,6 @@ bool Scan()
         if (!b.HasInventory) continue;
         processed++;
         string n = b.CustomName;
-        if (!same && insetGrids.Count > 0)
-        {
-            bool ins = false;
-            foreach (var g in insetGrids) if (b.CubeGrid.IsSameConstructAs(g)) { ins = true; break; }
-            if (ins) continue;
-        }
         if (same && prodProbe == null && (b is IMyAssembler || b is IMyRefinery) && b.IsWorking) prodProbe = b;
         if (!same)
         {
@@ -154,7 +145,7 @@ bool Scan()
         else if (b is IMyAssembler)
         {
             if (same && b.IsWorking) (manual ? manualAsm : assemblers).Add((IMyAssembler)b);
-            else if (!same && b.IsWorking && b.IsSameConstructAs(Me)) asmCutTmp++;
+            else if (!same && b.IsWorking && Ours(b)) asmCutTmp++;
         }
         else if (b is IMyGasGenerator) { if (!manual && same && b.IsFunctional && ((IMyFunctionalBlock)b).Enabled) (MatchList(b, irrigationBlocks) ? irrig : gens).Add((IMyGasGenerator)b); }
         else if (b is IMyReactor)
@@ -169,7 +160,7 @@ bool Scan()
                 if (k == 0) reactors.Add(r); else if (k == 1) iceReac.Add(r); else r.UseConveyorSystem = true;
             }
             // a parked drone often has its reactor switched off, so only IsFunctional here
-            else if (uraniumDocked && !manual && !b.IsSameConstructAs(Me) && b.IsFunctional && Island(b)
+            else if (uraniumDocked && !manual && !Ours(b) && b.IsFunctional && Island(b)
                      && ReactorFuel((IMyReactor)b) == 0) dockReac.Add((IMyReactor)b);
         }
         else if (b is IMyGasTank) { if (!manual && same && b.IsWorking) tanks.Add((IMyGasTank)b); }
@@ -231,7 +222,7 @@ bool Scan()
     foreach (var u in untagged) vol[u.EntityId] = (double)u.GetInventory(0).MaxVolume;
     untagged.Sort((a, z) => vol[z.EntityId].CompareTo(vol[a.EntityId]));
     craftLCDs.Clear();
-    GridTerminalSystem.GetBlocksOfType(craftLCDs, p => p.IsSameConstructAs(Me) && !otherGrids.Contains(p.CubeGrid) && p.CustomName.Contains(CRAFT_KEY));
+    GridTerminalSystem.GetBlocksOfType(craftLCDs, p => Ours(p) && !otherGrids.Contains(p.CubeGrid) && p.CustomName.Contains(CRAFT_KEY));
     // "Autocrafting 1", "Autocrafting 2"... panels follow the number AFTER the
     // keyword, whatever the rest of the block name looks like (thanks Lord Byte)
     craftLCDs.Sort((a, z) => { int na = CraftOrd(a.CustomName), nz = CraftOrd(z.CustomName); return na != nz ? na.CompareTo(nz) : a.CustomName.CompareTo(z.CustomName); });
@@ -243,6 +234,22 @@ bool HomeOk(IMyTerminalBlock w)
 {
     if (prodProbe == null || prodProbe.Closed) return true;
     try { return w.GetInventory(0).IsConnectedTo(prodProbe.GetInventory(0)); } catch { return true; }
+}
+
+// part of this base? Everything mechanically attached, except a grid docked on an inset connector
+bool Ours(IMyTerminalBlock b) { return b.IsSameConstructAs(Me) && !insetGrids.Contains(b.CubeGrid); }
+
+// which of two grids joined by an inset connector is the docked one (null = neither is ours)
+IMyCubeGrid DockedSide(IMyCubeGrid a, IMyCubeGrid b)
+{
+    bool ia = a.IsSameConstructAs(Me.CubeGrid), ib = b.IsSameConstructAs(Me.CubeGrid);
+    if (ia != ib) return ia ? b : a;
+    if (!ia) return null;
+    // both look like ours: the game joined them through the inset connector
+    if (a == Me.CubeGrid) return b;
+    if (b == Me.CubeGrid) return a;
+    if (a.IsStatic != b.IsStatic) return a.IsStatic ? b : a;
+    return null;
 }
 
 bool HasTag(IMyTerminalBlock b, string[] tags)
@@ -279,7 +286,7 @@ bool Count()
             // grid can't fly off - it's part of the base and always counts,
             // or quotas get crafted again on top of it (thanks Kantorock).
             // Stock on another conveyor network belongs to that network (thanks EBALL360)
-            bool forCraft = (craftCountDocked || b.IsSameConstructAs(Me) || b.CubeGrid.IsStatic) && Island(b)
+            bool forCraft = (craftCountDocked || Ours(b) || b.CubeGrid.IsStatic) && Island(b)
                 && (craftCountGuns || !(b is IMyUserControllableGun))
                 && (countPass == 0 || craftCountSpecials);
             for (int q = 0; q < b.InventoryCount; q++)
