@@ -78,6 +78,8 @@ bool Craft()
         if (p != master && p.CustomData.Contains(CRAFT_MARKER))
             p.CustomData = p.CustomData.Replace(CRAFT_MARKER, "# list lives on the marker panel now");
     // no assembler is no reason for a BLANK screen - draw it and say why (thanks Enig)
+    if (assemblers.Count == 0 && asmCut > 0 && home != null)
+        Warn("Autocrafting: " + asmCut + " assembler(s) have no conveyor link to home container '" + StripPct(home.CustomName) + "'");
     if (assemblers.Count == 0) { Warn("Autocrafting: no usable assemblers!"); craftRows.Clear(); DrawCraftScreens(); return true; }
     probeBudget = 1;
     // quick-probe misses are re-checked occasionally (a new assembler type may

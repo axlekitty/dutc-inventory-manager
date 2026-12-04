@@ -1,5 +1,5 @@
 // ========================================
-//         DUTC INVENTORY  v2.7.1
+//         DUTC INVENTORY  v2.7.2
 // ========================================
 // One script runs the base: sorting, autocrafting, refineries, ice, uranium,
 // turret ammo, bottles and sprite LCDs. Drop-in for Isy's IIM setups (same
@@ -25,6 +25,8 @@
 //      bps           = list blueprints seen queued by hand (exact names to copy)
 //      unload / load = on a docked ship's PB: empty its cargo into the other grid /
 //                      fill its Special containers from the other grid right now
+//      release       = before removing the script: give generators, reactors and
+//                      assemblers their own conveyor pull back, strip (xx%) from names, pause
 // 5. Multiple grids each running this script can dock safely: they elect ONE
 //    active manager automatically (station beats ship, then lowest id wins).
 //    The other instance goes standby but keeps its screens and machine refills.

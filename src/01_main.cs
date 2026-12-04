@@ -42,6 +42,7 @@ List<IMyTerminalBlock> scanBlocks = new List<IMyTerminalBlock>();
 List<IMyCubeGrid> noSortGrids = new List<IMyCubeGrid>();
 int scanPos = 0;
 int scanPhase = 0;
+int asmCut = 0, asmCutTmp = 0;   // working assemblers on our construct that can't reach home
 int countPos = 0;
 int countPass = 0;
 Dictionary<MyItemType,double> stockTmp = new Dictionary<MyItemType,double>();
@@ -124,13 +125,16 @@ public void Main(string arg)
     if (arg == "bps") BpsCmd();
     if (arg == "unload") { shipMode = 1; unIdx = 0; }
     if (arg == "load") { shipMode = 2; specialIdx = 0; }
-    if (arg == "reset") { bpCache.Clear(); noBp.Clear(); probePos.Clear(); convCache.Clear(); reachCache.Clear(); barCache.Clear(); quickMiss.Clear(); catCache.Clear(); learnedBps.Clear(); learnedSet.Clear(); blindMade.Clear(); Storage = ""; lastError = ""; report = ""; }
+    if (arg == "release") Release();
+    if (arg == "reset") { home = null; homeId = 0; bpCache.Clear(); noBp.Clear(); probePos.Clear(); convCache.Clear(); reachCache.Clear(); barCache.Clear(); quickMiss.Clear(); catCache.Clear(); learnedBps.Clear(); learnedSet.Clear(); blindMade.Clear(); Storage = ""; lastError = ""; report = ""; }
     tick++;
     Echo("DUTC INVENTORY " + "|/-\\"[tick % 4]);
     Echo("Step: " + stepNames[step]);
     Echo("Inventories: " + allInv.Count + "  Specials: " + specials.Count);
     Echo("Warnings: " + warnings.Count);
     if (standby) Echo("STANDBY - sorting handled by:\n" + masterName);
+    if (home != null && !home.Closed) Echo("Home container: " + StripPct(home.CustomName));
+    if (asmCut > 0) Echo(asmCut + " assembler(s) NOT connected to home");
     if (shipMode > 0) Echo(shipMode == 1 ? "UNLOADING..." : "LOADING...");
     if (lastError != "") Echo("Last error: " + lastError);
     if (report != "") Echo("\n" + report);
@@ -152,6 +156,27 @@ public void Main(string arg)
         if (step == 3) sortIdx++;
         step = (step + 1) % 13;
     }
+}
+
+// "release": hand every machine back to the game before removing the script.
+// Generators, reactors and assemblers get their own conveyor pull back and the
+// (xx%) fill level comes off container names. The script pauses afterwards
+void Release()
+{
+    var gl = new List<IMyGasGenerator>();
+    GridTerminalSystem.GetBlocksOfType(gl, b => b.IsSameConstructAs(Me));
+    foreach (var g in gl) g.UseConveyorSystem = true;
+    var rl = new List<IMyReactor>();
+    GridTerminalSystem.GetBlocksOfType(rl, b => b.IsSameConstructAs(Me));
+    foreach (var r in rl) r.UseConveyorSystem = true;
+    var al = new List<IMyAssembler>();
+    GridTerminalSystem.GetBlocksOfType(al, b => b.IsSameConstructAs(Me));
+    foreach (var a in al) a.UseConveyorSystem = true;
+    var cl = new List<IMyCargoContainer>();
+    GridTerminalSystem.GetBlocksOfType(cl, b => b.IsSameConstructAs(Me));
+    foreach (var c in cl) { string n = StripPct(c.CustomName); if (n != c.CustomName) c.CustomName = n; }
+    paused = true;
+    Act("Released " + gl.Count + " generators, " + rl.Count + " reactors, " + al.Count + " assemblers");
 }
 
 bool DoStep(int s)

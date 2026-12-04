@@ -71,6 +71,7 @@ bool Scan()
         // no predicate lambda: on a 10k+ block grid a per-block lambda alone can
         // blow the 50k limit in this single tick - filtering happens chunked below
         GridTerminalSystem.GetBlocks(scanBlocks);
+        asmCutTmp = 0;
         scanPos = 0;
         scanPhase = 1;
         return false;
@@ -120,7 +121,11 @@ bool Scan()
             for (int c = 0; c < NCAT; c++)
                 if (n.Contains(catKeys[c])) { cats[c].Add(b); tagged = true; }
         if (b is IMyRefinery) { if (!manual && same && b.IsWorking && OreRefinery(b)) refineries.Add((IMyRefinery)b); }
-        else if (b is IMyAssembler) { if (same && b.IsWorking) (manual ? manualAsm : assemblers).Add((IMyAssembler)b); }
+        else if (b is IMyAssembler)
+        {
+            if (same && b.IsWorking) (manual ? manualAsm : assemblers).Add((IMyAssembler)b);
+            else if (!same && b.IsWorking && b.IsSameConstructAs(Me)) asmCutTmp++;
+        }
         else if (b is IMyGasGenerator) { if (!manual && same && b.IsFunctional && ((IMyFunctionalBlock)b).Enabled) (MatchList(b, irrigationBlocks) ? irrig : gens).Add((IMyGasGenerator)b); }
         else if (b is IMyReactor)
         {
@@ -142,6 +147,7 @@ bool Scan()
         else if (b is IMyCargoContainer && same && !tagged && !storBlack && !n.Contains(HIDDEN_KEY)
                  && (storageWhitelist.Length == 0 || MatchList(b, storageWhitelist))) untagged.Add((IMyCargoContainer)b);
     }
+    asmCut = asmCutTmp;
     scanPos = 0;
     scanPhase = 2;
     return false;

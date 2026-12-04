@@ -153,7 +153,15 @@ bool Ice()
     var iceTypes = new List<MyItemType>();
     foreach (var kv in stock) if (IsIce(kv.Key)) iceTypes.Add(kv.Key);
     if (iceTypes.Count == 0) return true;
-    foreach (var g in gens) g.UseConveyorSystem = false;
+    // an EMPTY generator keeps its own conveyor pull: if the script can't feed it
+    // (nothing reachable, sorting stuck, script stopped) it must never starve the
+    // vents of oxygen. Once it holds ice the script takes over the balancing
+    foreach (var g in gens)
+    {
+        double held = 0;
+        foreach (var ice in iceTypes) held += (double)g.GetInventory(0).GetItemAmount(ice);
+        g.UseConveyorSystem = held < 100;
+    }
     foreach (var g in irrig) g.UseConveyorSystem = true;
     foreach (var ice in iceTypes)
     {
@@ -218,10 +226,11 @@ bool Uranium()
     var ur = MyItemType.MakeIngot("Uranium");
     foreach (var r in reactors)
     {
-        r.UseConveyorSystem = false;
         var inv = r.GetInventory(0);
         double target = r.CubeGrid.GridSize > 0.6f ? uraniumLarge : uraniumSmall;
         double cur = (double)inv.GetItemAmount(ur);
+        // same safety net as the generators: an empty reactor pulls for itself
+        r.UseConveyorSystem = cur < 1;
         if (cur > target + 1)
         {
             var w = DestFor(INGOT, r, ur);
