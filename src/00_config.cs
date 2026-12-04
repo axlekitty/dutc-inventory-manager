@@ -1,5 +1,5 @@
 // ========================================
-//         DUTC INVENTORY  v2.7.2
+//         DUTC INVENTORY  v2.7.3
 // ========================================
 // One script runs the base: sorting, autocrafting, refineries, ice, uranium,
 // turret ammo, bottles and sprite LCDs. Drop-in for Isy's IIM setups (same
@@ -63,6 +63,9 @@ string NO_IIM_CONNECTOR = "[No IIM]";
 
 bool sortItems = true;              // master switch for sorting
 bool includeDockedGrids = true;     // pull items from docked ships (protect one with [No Sorting] / [No IIM])
+bool ignoreInsetDocked = true;      // anything docked on an INSET connector is left completely alone: not sorted,
+                                    // not counted, not renamed, machines and turrets untouched. Inset connectors
+                                    // keep passing items even when unlocked (Keen bug report 44499)
 bool autoAssignContainers = true;   // auto-tag a cargo container when a type is missing/full
 // blocks that must NEVER be used as storage (not auto-assigned, keyword tags ignored)
 // but still get emptied by sorting. Matches block name or subtype, e.g. "Cargo Terminal"

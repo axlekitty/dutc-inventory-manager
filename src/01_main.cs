@@ -43,6 +43,8 @@ List<IMyCubeGrid> noSortGrids = new List<IMyCubeGrid>();
 int scanPos = 0;
 int scanPhase = 0;
 int asmCut = 0, asmCutTmp = 0;   // working assemblers on our construct that can't reach home
+List<IMyCubeGrid> insetGrids = new List<IMyCubeGrid>();   // grids docked on an inset connector - ignored
+IMyTerminalBlock prodProbe;      // a working assembler/refinery on our construct: home must reach it
 int countPos = 0;
 int countPass = 0;
 Dictionary<MyItemType,double> stockTmp = new Dictionary<MyItemType,double>();
@@ -135,6 +137,7 @@ public void Main(string arg)
     if (standby) Echo("STANDBY - sorting handled by:\n" + masterName);
     if (home != null && !home.Closed) Echo("Home container: " + StripPct(home.CustomName));
     if (asmCut > 0) Echo(asmCut + " assembler(s) NOT connected to home");
+    if (insetGrids.Count > 0) Echo("Ignoring " + insetGrids.Count + " inset-docked grid(s)");
     if (shipMode > 0) Echo(shipMode == 1 ? "UNLOADING..." : "LOADING...");
     if (lastError != "") Echo("Last error: " + lastError);
     if (report != "") Echo("\n" + report);

@@ -68,6 +68,29 @@ bool Scan()
             if (c.CubeGrid.IsSameConstructAs(Me.CubeGrid)) noSortGrids.Add(o.CubeGrid);
             else noSortGrids.Add(c.CubeGrid);
         }
+        // inset connectors: whatever sits on one is not ours. Locked pairs are read
+        // directly; an UNLOCKED inset still leaks items (Keen bug 44499), so a foreign
+        // inset connector sitting right against one of ours counts as docked too
+        insetGrids.Clear();
+        if (ignoreInsetDocked)
+        {
+            var mine = new List<IMyShipConnector>();
+            foreach (var c in conns)
+                if (c.BlockDefinition.SubtypeId.Contains("Inset") && c.CubeGrid.IsSameConstructAs(Me.CubeGrid)) mine.Add(c);
+            foreach (var c in conns)
+            {
+                if (c.CubeGrid.IsSameConstructAs(Me.CubeGrid)) continue;
+                var o = c.Status == MyShipConnectorStatus.Connected ? c.OtherConnector : null;
+                bool inset = c.BlockDefinition.SubtypeId.Contains("Inset") || (o != null && o.BlockDefinition.SubtypeId.Contains("Inset"));
+                if (!inset) continue;
+                bool docked = o != null && o.CubeGrid.IsSameConstructAs(Me.CubeGrid);
+                if (!docked)
+                    foreach (var m in mine)
+                        if (Vector3D.DistanceSquared(m.GetPosition(), c.GetPosition()) < 9) { docked = true; break; }
+                if (docked && !insetGrids.Contains(c.CubeGrid)) insetGrids.Add(c.CubeGrid);
+            }
+        }
+        prodProbe = null;
         // no predicate lambda: on a 10k+ block grid a per-block lambda alone can
         // blow the 50k limit in this single tick - filtering happens chunked below
         GridTerminalSystem.GetBlocks(scanBlocks);
@@ -94,6 +117,13 @@ bool Scan()
         if (!b.HasInventory) continue;
         processed++;
         string n = b.CustomName;
+        if (!same && insetGrids.Count > 0)
+        {
+            bool ins = false;
+            foreach (var g in insetGrids) if (b.CubeGrid.IsSameConstructAs(g)) { ins = true; break; }
+            if (ins) continue;
+        }
+        if (same && prodProbe == null && (b is IMyAssembler || b is IMyRefinery) && b.IsWorking) prodProbe = b;
         if (!same)
         {
             if (!includeDockedGrids) continue;
@@ -173,11 +203,14 @@ bool Scan()
     // container - a new home drops every cached reachability result
     var box = new List<IMyTerminalBlock>();
     for (int c = 0; c < NCAT; c++) foreach (var w in cats[c]) if (!box.Contains(w)) box.Add(w);
-    var h = home != null && !home.Closed && box.Contains(home) ? home : null;
+    // a home that can't reach the base's assemblers/refineries is a dead end: everything
+    // else looks "not connected" and sorting stops with "no usable assemblers". Such a
+    // home is dropped and a better one picked, also without a manual reset
+    var h = home != null && !home.Closed && box.Contains(home) && HomeOk(home) ? home : null;
     foreach (var w in box)
     {
         if (h != null) break;
-        if (w.CubeGrid != Me.CubeGrid) continue;
+        if (w.CubeGrid != Me.CubeGrid || !HomeOk(w)) continue;
         bool ok = box.Count == 1;
         foreach (var o in box)
         {
@@ -186,6 +219,7 @@ bool Scan()
         }
         if (ok) h = w;
     }
+    if (h == null) foreach (var w in box) if ((h == null || w.EntityId < h.EntityId) && HomeOk(w)) h = w;
     if (h == null) foreach (var w in box) if (h == null || w.EntityId < h.EntityId) h = w;
     long hid = h == null ? 0 : h.EntityId;
     if (hid != homeId) { homeId = hid; reachCache.Clear(); }
@@ -202,6 +236,13 @@ bool Scan()
     // keyword, whatever the rest of the block name looks like (thanks Lord Byte)
     craftLCDs.Sort((a, z) => { int na = CraftOrd(a.CustomName), nz = CraftOrd(z.CustomName); return na != nz ? na.CompareTo(nz) : a.CustomName.CompareTo(z.CustomName); });
     return true;
+}
+
+// can this container reach the production machine found during the scan?
+bool HomeOk(IMyTerminalBlock w)
+{
+    if (prodProbe == null || prodProbe.Closed) return true;
+    try { return w.GetInventory(0).IsConnectedTo(prodProbe.GetInventory(0)); } catch { return true; }
 }
 
 bool HasTag(IMyTerminalBlock b, string[] tags)
