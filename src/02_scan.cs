@@ -55,7 +55,7 @@ bool Scan()
         }
         for (int i = 0; i < NCAT; i++) cats[i].Clear();
         allInv.Clear(); specials.Clear(); untagged.Clear();
-        refineries.Clear(); assemblers.Clear(); manualAsm.Clear(); gens.Clear(); irrig.Clear(); reactors.Clear(); dockReac.Clear(); iceReac.Clear(); tanks.Clear(); guns.Clear();
+        refineries.Clear(); assemblers.Clear(); manualAsm.Clear(); gens.Clear(); irrig.Clear(); plots.Clear(); reactors.Clear(); dockReac.Clear(); iceReac.Clear(); tanks.Clear(); guns.Clear();
         noSortGrids.Clear();
         mainHolders.Clear(); invHolders.Clear(); warnHolders.Clear(); actHolders.Clear();
         var conns = new List<IMyShipConnector>();
@@ -111,6 +111,7 @@ bool Scan()
             if (HasTag(b, WARN_TAGS)) warnHolders.Add(b);
             if (HasTag(b, ACT_TAGS)) actHolders.Add(b);
         }
+        if (same && irrigationAuto && IsPlot(b)) plots.Add(b);
         if (!b.HasInventory) continue;
         processed++;
         string n = b.CustomName;
@@ -147,7 +148,12 @@ bool Scan()
             if (same && b.IsWorking) (manual ? manualAsm : assemblers).Add((IMyAssembler)b);
             else if (!same && b.IsWorking && Ours(b)) asmCutTmp++;
         }
-        else if (b is IMyGasGenerator) { if (!manual && same && b.IsFunctional && ((IMyFunctionalBlock)b).Enabled) (MatchList(b, irrigationBlocks) ? irrig : gens).Add((IMyGasGenerator)b); }
+        else if (b is IMyGasGenerator)
+        {
+            // an irrigation system the script switched off must still be listed, or it never comes back on
+            bool irr = MatchList(b, irrigationBlocks);
+            if (!manual && same && b.IsFunctional && (((IMyFunctionalBlock)b).Enabled || (irr && irrigationAuto))) (irr ? irrig : gens).Add((IMyGasGenerator)b);
+        }
         else if (b is IMyReactor)
         {
             if (!manual && same && b.IsFunctional && ((IMyFunctionalBlock)b).Enabled)
@@ -250,6 +256,41 @@ IMyCubeGrid DockedSide(IMyCubeGrid a, IMyCubeGrid b)
     if (b == Me.CubeGrid) return a;
     if (a.IsStatic != b.IsStatic) return a.IsStatic ? b : a;
     return null;
+}
+
+// farm plots are recognised by their farm plot logic component; the answer is cached per block type
+bool IsPlot(IMyTerminalBlock b)
+{
+    if (!(b is IMyFunctionalBlock)) return false;
+    string k = b.BlockDefinition.TypeIdString;
+    bool v;
+    if (plotDef.TryGetValue(k, out v)) return v;
+    v = PlotLogic(b) != null;
+    plotDef[k] = v;
+    return v;
+}
+
+IMyFarmPlotLogic PlotLogic(IMyTerminalBlock b)
+{
+    foreach (VRage.Game.Components.MyComponentBase comp in b.Components)
+    {
+        var f = comp as IMyFarmPlotLogic;
+        if (f != null) return f;
+    }
+    return null;
+}
+
+// is anything alive growing on this base? No plots at all counts as yes (irrigation left alone)
+bool CropsGrowing()
+{
+    if (plots.Count == 0) return true;
+    foreach (var p in plots)
+    {
+        if (p.Closed || !p.IsFunctional) continue;
+        var f = PlotLogic(p);
+        if (f != null && f.IsPlantPlanted && f.IsAlive) return true;
+    }
+    return false;
 }
 
 bool HasTag(IMyTerminalBlock b, string[] tags)

@@ -1,5 +1,5 @@
 // ========================================
-//         DUTC INVENTORY  v2.7.4
+//         DUTC INVENTORY  v2.7.5
 // ========================================
 // One script runs the base: sorting, autocrafting, refineries, ice, uranium,
 // turret ammo, bottles and sprite LCDs. Drop-in for Isy's IIM setups (same
@@ -120,6 +120,10 @@ double iceBottleReserve = 240;      // liters kept free in each generator for bo
 // are never drained back to storage. Matches block name or subtype.
 string[] irrigationBlocks = { "Irrigation" };
 double irrigationIce = 0;           // ice kept in each one; 0 = keep it full (~27,000 = 45 min of water)
+bool irrigationAuto = true;         // irrigation only runs while a farm plot on this base has a LIVING crop. Nothing
+                                    // planted (or only dead plants) = Irrigation Systems switched off and their ice
+                                    // sent back to storage. Planting a seed switches them back on within a few cycles.
+                                    // No farm plots found at all = irrigation is left running as before
 // reactors that burn ICE (Helios fusion and other mods) are detected by what their
 // inventory accepts. They get ice before irrigation and O2/H2 generators.
 double reactorIce = 0;              // 0 = keep each one full, own conveyor pull on, never drained.

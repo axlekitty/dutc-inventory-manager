@@ -148,13 +148,19 @@ bool Ice()
     // are never drained back to storage (thanks EBALL360, Kantorock). Set before
     // any early exit - older versions switched ice reactors' pull off
     foreach (var r in iceReac) r.UseConveyorSystem = !iceBalancing || reactorIce <= 0;
+    // irrigation follows the farm: on while a crop is alive, off (and emptied below) when nothing grows
+    bool farming = !irrigationAuto || CropsGrowing();
+    foreach (var g in irrig)
+    {
+        if (g.Enabled != farming) { g.Enabled = farming; Act("Irrigation " + (farming ? "on: " : "off: ") + StripPct(g.CustomName)); }
+        g.UseConveyorSystem = farming;
+    }
     if (!iceBalancing || gens.Count + irrig.Count + iceReac.Count == 0) return true;
     // balance EVERY ice-type ore, modded ones included (thanks aantono)
     var iceTypes = new List<MyItemType>();
     foreach (var kv in stock) if (IsIce(kv.Key)) iceTypes.Add(kv.Key);
     if (iceTypes.Count == 0) return true;
     foreach (var g in gens) g.UseConveyorSystem = false;
-    foreach (var g in irrig) g.UseConveyorSystem = true;
     foreach (var ice in iceTypes)
     {
         double left = CountOf(ice);
@@ -174,6 +180,15 @@ bool Ice()
         }
         foreach (var g in irrig)
         {
+            if (!farming)
+            {
+                // nothing growing: the ice goes back to storage for the O2/H2 generators
+                var gi = g.GetInventory(0);
+                double held = (double)gi.GetItemAmount(ice);
+                var w = held > 0 ? DestFor(hadIce ? ICE : ORE, g, ice) : null;
+                if (w != null) PushFrom(gi, ice, held, w.GetInventory(0));
+                continue;
+            }
             left -= TopUp(g, ice, irrigationIce);
             if (Runtime.CurrentInstructionCount > 30000) return true;
         }

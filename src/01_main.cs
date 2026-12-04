@@ -13,6 +13,8 @@ List<IMyAssembler> manualAsm = new List<IMyAssembler>();
 List<IMyAssembler> distinctAsm = new List<IMyAssembler>();
 List<IMyGasGenerator> gens = new List<IMyGasGenerator>();
 List<IMyGasGenerator> irrig = new List<IMyGasGenerator>();
+List<IMyTerminalBlock> plots = new List<IMyTerminalBlock>();   // farm plots on this base
+Dictionary<string,bool> plotDef = new Dictionary<string,bool>();   // block type -> is a farm plot
 List<IMyReactor> reactors = new List<IMyReactor>();
 List<IMyReactor> dockReac = new List<IMyReactor>();
 List<IMyReactor> iceReac = new List<IMyReactor>();
@@ -168,7 +170,7 @@ void Release()
 {
     var gl = new List<IMyGasGenerator>();
     GridTerminalSystem.GetBlocksOfType(gl, b => Ours(b));
-    foreach (var g in gl) g.UseConveyorSystem = true;
+    foreach (var g in gl) { g.UseConveyorSystem = true; if (MatchList(g, irrigationBlocks)) g.Enabled = true; }
     var rl = new List<IMyReactor>();
     GridTerminalSystem.GetBlocksOfType(rl, b => Ours(b));
     foreach (var r in rl) r.UseConveyorSystem = true;
